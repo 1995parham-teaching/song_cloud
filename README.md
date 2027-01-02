@@ -1,158 +1,147 @@
-# Song Cloud 🎶
+# Song Cloud
 
-## Introduction
+<p align="center">
+  <img src=".github/assets/banner.webp" alt="Song Cloud: a panda with headphones lies on a cloud beside floating records" width="880">
+</p>
 
-Minimal sound cloud, written by Elahe Dastan just for having fun with SQL-based databases.
-Users can have free or premium accounts. They can listen to musics, and we track they playlist.
-Musics have categories which are predefined. Users can buy musics or like them.
+<p align="center">
+  <a href="https://github.com/1995parham-teaching/song_cloud/actions/workflows/test.yaml"><img src="https://img.shields.io/github/actions/workflow/status/1995parham-teaching/song_cloud/test.yaml?branch=main&style=flat-square&label=ci" alt="ci"></a>
+  <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/1995parham-teaching/song_cloud?style=flat-square&color=ec4899" alt="Go"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-f59e0b?style=flat-square" alt="license"></a>
+  <a href="https://github.com/1995parham-teaching/song_cloud"><img src="https://img.shields.io/github/stars/1995parham-teaching/song_cloud?style=flat-square&color=a855f7" alt="stars"></a>
+</p>
 
-This project is solely written for demonstration, and it has many performance issues.
+A small music service, written to have fun with SQL. Elahe Dastan wrote the first version. Users sign up, buy songs, like them and share playlists, and most of the rules live **in the database**: in procedures, triggers, checks and roles.
 
-## Requests
+- 🎵 **Songs** are free or paid, and have categories.
+- 💳 **A wallet** for each user, with transfers, and 50 credits for bringing a friend.
+- ⭐ **Premium users** play everything until their time is over.
+- 📜 **Playlists** that only the owner can change, and that friends can read.
+- 🧠 **SQL to learn from**: PL/pgSQL procedures, triggers that write a log, check constraints, and a role for each team.
 
-Password validation failed on database side:
+> [!WARNING]
+> This is a demonstration. Passwords are stored as plain text and no request needs a login, so don't put it on the internet.
 
-```bash
-curl -d '{ "username": "elahe", "first_name": "Elahe", "last_name": "Dastan", "email": "elahe.dstn@gmail.com", "password": "1234" }' -H 'Content-Type: application/json' 127.0.0.1:8080/api/signup
+## 🚀 Quick start
+
+You need Go, Docker and [just](https://github.com/casey/just).
+
+1. Start PostgreSQL and create the tables:
+
+   ```bash
+   just migrate
+   ```
+
+2. Run the server on port 8080:
+
+   ```bash
+   go run main.go serve
+   ```
+
+3. In another terminal, make a user and a song, and buy it:
+
+   ```bash
+   api() { curl -sS -H 'Content-Type: application/json' "127.0.0.1:8080/api$1" -d "$2"; }
+
+   api /signup '{"username": "elahe", "password": "123456abc", "first_name": "Elahe", "last_name": "Dastan", "email": "elahe@example.com"}'
+   api /song '{"name": "blue", "file": "blue.mp3", "production_year": 2021, "price": 100}'
+   api /wallet '{"username": "elahe", "credit": 100}'
+   api /buy '{"username": "elahe", "song": 1}'
+   api /play '{"username": "elahe", "id": 1}'
+   ```
+
+   No output means it worked. Try `/play` before `/buy`, and the database refuses: `user elahe cannot play 1`.
+
+`just setup` starts everything and fills it with some data. [`api.http`](api.http) has the requests for an editor that can send them.
+
+## 🔌 The API
+
+Every path starts with `/api`, and every body is JSON.
+
+| Request | Body | What it does |
+| --- | --- | --- |
+| `POST /signup` | `username`, `password`, `first_name`, `last_name`, `email`, `introducer` | make a user; the introducer is optional and gets 50 credits |
+| `POST /login` | `username`, `password` | get the profile |
+| `POST /edit` | `username` and the fields to change | change the profile |
+| `POST /extend` | `username`, `duration` | premium for this many days |
+| `POST /wallet` | `username`, `credit` | add credit |
+| `POST /transfer` | `username`, `end_user`, `credit` | send credit to another user |
+| `POST /song` | `name`, `file`, `production_year`, `explanation`, `price` | add a song; without a price it is free |
+| `POST /play` | `username`, `id` | play a song |
+| `POST /buy` | `username`, `song` | buy a song |
+| `POST /like` | `username`, `id` | like a song |
+| `GET /category/<name>` | | make a category |
+| `POST /category` | `id`, `category` | put a song in a category |
+
+<details>
+<summary><b>Playlists</b></summary>
+
+Only the owner can change or share a playlist. Users it is shared with can read it.
+
+| Request | Body | What it does |
+| --- | --- | --- |
+| `POST /playlist` | `username`, `name` | make a playlist |
+| `GET /playlist?username=<user>` | | list your playlists and those shared with you |
+| `GET /playlist/<id>?username=<user>` | | get a playlist with its songs |
+| `POST /playlist/<id>/song` | `username`, `song` | add a song |
+| `DELETE /playlist/<id>/song/<song>?username=<user>` | | remove a song |
+| `POST /playlist/<id>/share` | `username`, `with` | share it with another user |
+
+</details>
+
+## 🧠 What the database does
+
+```mermaid
+flowchart LR
+    play([play a song]):::ask --> free{free?}:::rule
+    free -- yes --> ok([count the view]):::good
+    free -- no --> prem{premium<br>user?}:::rule
+    prem -- yes --> ok
+    prem -- no --> paid{bought<br>before?}:::rule
+    paid -- yes --> ok
+    paid -- no --> no([refuse]):::bad
+    classDef ask fill:#7c3aed,stroke:#5b21b6,color:#fff
+    classDef rule fill:#0ea5e9,stroke:#0369a1,color:#fff
+    classDef good fill:#10b981,stroke:#047857,color:#fff
+    classDef bad fill:#f43f5e,stroke:#be123c,color:#fff
 ```
 
-User creation completed:
+All of this is one procedure, `play`, in [`migration/`](migration). `pay` takes the money and writes the purchase, and triggers write each purchase and each like to `log`.
 
-```bash
-curl -d '{ "username": "elahe", "first_name": "Elahe", "last_name": "Dastan", "email": "elahe.dstn@gmail.com", "password": "123456abc" }' -H 'Content-Type: application/json' 127.0.0.1:8080/api/signup
-```
+## 📊 Questions to ask it
 
-Extend premium period:
-
-```bash
-curl -d '{ "username": "elahe", "duration": 100000000000 }' -H 'Content-Type: application/json' 127.0.0.1:8080/api/extend
-```
-
-Create new free song:
-
-```bash
-curl -d '{ "name": "elahe", "file": "elahe.mp3", "production_year": 2021, "explanation": "new awesome song" }' -H 'Content-Type: application/json' 127.0.0.1:8080/api/song
-```
-
-Create new paid song:
-
-```bash
-curl -d '{ "name": "elahe-p", "file": "elahe.mp3", "production_year": 2021, "explanation": "new awesome song", "price": 100 }' -H 'Content-Type: application/json' 127.0.0.1:8080/api/song
-```
-
-Play a song:
-
-```bash
-curl -d '{ "id": 2, "username": "elahe" }' -H 'Content-Type: application/json' 127.0.0.1:8080/api/play
-```
-
-Create a category:
-
-```bash
-curl 127.0.0.1:8080/api/category/pop
-```
-
-Assig a song to a category:
-
-```bash
-curl -d '{ "id": 2, "category": 1 }' -H 'Content-Type: application/json' 127.0.0.1:8080/api/category
-```
-
-Buy a song:
-
-```bash
-curl -d '{ "username": "elahe", "song": 1 }' -H 'Content-Type: application/json' 127.0.0.1:8080/api/buy
-```
-
-like a song:
-
-```bash
-curl -d '{ "username": "elahe", "id": 1 }' -H 'Content-Type: application/json' 127.0.0.1:8080/api/like
-```
-
-## Playlists
-
-Users can create playlists, add songs to them or remove songs from them, and share them with other users.
-Only the owner can change or share a playlist, and users it is shared with can only read it.
-
-| Method   | Path                                           | Description                                       |
-| -------- | ---------------------------------------------- | ------------------------------------------------- |
-| `POST`   | `/api/playlist`                                | create a playlist                                 |
-| `GET`    | `/api/playlist?username=<user>`                | list the owned and the shared playlists of a user |
-| `GET`    | `/api/playlist/<id>?username=<user>`           | get a playlist with its songs                     |
-| `POST`   | `/api/playlist/<id>/song`                      | add a song to a playlist                          |
-| `DELETE` | `/api/playlist/<id>/song/<song>?username=<user>` | remove a song from a playlist                   |
-| `POST`   | `/api/playlist/<id>/share`                     | share a playlist with another user                |
-
-Create a playlist:
-
-```bash
-curl -d '{ "username": "elahe", "name": "road trip" }' -H 'Content-Type: application/json' 127.0.0.1:8080/api/playlist
-```
-
-Add a song to it:
-
-```bash
-curl -d '{ "username": "elahe", "song": 1 }' -H 'Content-Type: application/json' 127.0.0.1:8080/api/playlist/1/song
-```
-
-Remove a song from it:
-
-```bash
-curl -X DELETE '127.0.0.1:8080/api/playlist/1/song/1?username=elahe'
-```
-
-Share it with another user:
-
-```bash
-curl -d '{ "username": "elahe", "with": "foo" }' -H 'Content-Type: application/json' 127.0.0.1:8080/api/playlist/1/share
-```
-
-Get it as the user it is shared with:
-
-```bash
-curl '127.0.0.1:8080/api/playlist/1?username=foo'
-```
-
-## Tests
-
-Handler tests run without a database. Store tests need a migrated database,
-they are skipped when it is not reachable (and fail on CI):
-
-```bash
-just dev up
-just migrate
-go test ./...
-```
-
-## Reports
-
-Sum of the users transactions:
+Open the database with `just database`, and try:
 
 ```sql
-select username,sum(purchased_price) from purchase group by purchase.username;
-```
+-- how much did each user spend?
+select username, sum(purchased_price) from purchase group by username;
 
-Purchased logs from last 3 hours:
-
-```sql
+-- what was bought in the last 3 hours?
 select * from log where log_message like '%purchased%' and time > now() - interval '3 hours';
-```
 
-Users that introduce 2 or more users:
-
-```sql
+-- who brought two friends or more?
 select introducer from introduce group by introducer having count(*) >= 2;
+
+-- how much did we sell in the last year?
+select sum(purchased_price) from purchase where purchased_date > now() - interval '1 year';
+
+-- which song sold best in the last year?
+select song.name, count(*)
+from purchase join song on song.id = purchase.song_id
+where purchased_date > now() - interval '1 year'
+group by song.id order by count(*) desc limit 1;
 ```
 
-Last year sells:
+## 🛠️ Development
 
-```sql
-select sum(purchased_price) from purchase where extract(year from purchased_date) = 2021;
+```bash
+just migrate   # the database tests need it
+just test
+just lint
 ```
 
-Last year bestseller song:
+Without a database, the tests that need one are skipped; on CI they fail instead. `SONG_DB_HOST`, `SONG_DB_PORT`, `SONG_DB_USER`, `SONG_DB_PASSWORD` and `SONG_DB_DBNAME` point the program at another one.
 
-```sql
-select * from song where id = (select song_id from purchase where extract(year from purchased_date) = 2021 group by song_id order by count(*) limit 1);
-```
+## 📄 License
+
+[GPL-3.0](LICENSE). The illustration in the banner was made with an image model.

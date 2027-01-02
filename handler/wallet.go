@@ -57,15 +57,19 @@ func (w *Wallet) Transfer(c echo.Context) error { // nolint: funlen, cyclop
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
 
+	if body.Credit <= 0 {
+		return echo.NewHTTPError(http.StatusBadRequest, "credit must be positive")
+	}
+
 	tx, err := w.Store.BeginTx(ctx, nil)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 
 	{
-		stmt, err := w.Store.PrepareContext(
+		stmt, err := tx.PrepareContext(
 			ctx,
-			"UPDATE wallet SET credit = credit - $1 WHERE username = $2",
+			"UPDATE wallet SET credit = credit - $1 WHERE username = $2 AND credit >= $1",
 		)
 		if err != nil {
 			log.Printf("stmt preparation failed %s", err)
@@ -93,12 +97,12 @@ func (w *Wallet) Transfer(c echo.Context) error { // nolint: funlen, cyclop
 		if n == 0 {
 			_ = tx.Rollback()
 
-			return echo.ErrNotFound
+			return echo.NewHTTPError(http.StatusBadRequest, "no wallet with enough credit")
 		}
 	}
 
 	{
-		stmt, err := w.Store.PrepareContext(
+		stmt, err := tx.PrepareContext(
 			ctx,
 			"UPDATE wallet SET credit = credit + $1 WHERE username = $2",
 		)

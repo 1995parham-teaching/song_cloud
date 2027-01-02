@@ -46,8 +46,8 @@ setup: (dev "up") migrate
     PID=$!
 
     echo "creating users..."
-    curl -d '{ "username": "elahe", "first_name": "Elahe", "last_name": "Dastan", "email": "elahe.dstn@gmail.com", "password": "123456abc" }' -H 'Content-Type: application/json' 127.0.0.1:8080/api/signup
-    curl -d '{ "username": "foo", "first_name": "John", "last_name": "Doe", "email": "john.doe@gmail.com", "password": "123456abc", "introducer": "elahe" }' -H 'Content-Type: application/json' 127.0.0.1:8080/api/signup
+    curl -d '{ "username": "elahe", "first_name": "Elahe", "last_name": "Dastan", "email": "elahe@example.com", "password": "123456abc" }' -H 'Content-Type: application/json' 127.0.0.1:8080/api/signup
+    curl -d '{ "username": "foo", "first_name": "John", "last_name": "Doe", "email": "john@example.com", "password": "123456abc", "introducer": "elahe" }' -H 'Content-Type: application/json' 127.0.0.1:8080/api/signup
 
     echo "creating songs..."
     curl -d '{ "name": "elahe", "file": "elahe.mp3", "production_year": 2021, "explanation": "new awesome song" }' -H 'Content-Type: application/json' 127.0.0.1:8080/api/song

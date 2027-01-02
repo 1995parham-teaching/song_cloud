@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 
+	"github.com/1995parham-teaching/song_cloud/db"
 	"github.com/1995parham-teaching/song_cloud/request"
 	"github.com/labstack/echo/v4"
 )
@@ -35,7 +36,7 @@ func (p Purchase) Buy(c echo.Context) error {
 	if _, err := stmt.ExecContext(ctx, rq.Username, rq.Song); err != nil {
 		log.Printf("stmt exec failed %s", err)
 
-		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+		return db.HandleError(err)
 	}
 
 	return c.NoContent(http.StatusNoContent)

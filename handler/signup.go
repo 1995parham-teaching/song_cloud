@@ -3,11 +3,10 @@ package handler
 import (
 	"database/sql"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
-	"strings"
 
+	"github.com/1995parham-teaching/song_cloud/db"
 	"github.com/1995parham-teaching/song_cloud/request"
 	"github.com/1995parham-teaching/song_cloud/response"
 	"github.com/labstack/echo/v4"
@@ -31,7 +30,7 @@ func (s *SignUp) Create(c echo.Context) error { // nolint: cyclop, funlen
 	}
 
 	{
-		stmt, err := s.Store.PrepareContext(
+		stmt, err := tx.PrepareContext(
 			ctx,
 			"INSERT INTO users (username, password, first_name, last_name, email) VALUES ($1, $2, $3, $4, $5)",
 		)
@@ -49,12 +48,12 @@ func (s *SignUp) Create(c echo.Context) error { // nolint: cyclop, funlen
 
 			_ = tx.Rollback()
 
-			return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+			return db.HandleError(err)
 		}
 	}
 
 	{
-		stmt, err := s.Store.PrepareContext(ctx, "INSERT INTO wallet (username) VALUES ($1)")
+		stmt, err := tx.PrepareContext(ctx, "INSERT INTO wallet (username) VALUES ($1)")
 		if err != nil {
 			log.Printf("stmt preparation failed %s", err)
 
@@ -69,12 +68,12 @@ func (s *SignUp) Create(c echo.Context) error { // nolint: cyclop, funlen
 
 			_ = tx.Rollback()
 
-			return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+			return db.HandleError(err)
 		}
 	}
 
 	if rq.Introducer != nil {
-		stmt, err := s.Store.PrepareContext(ctx, "INSERT INTO introduce (username, introducer) VALUES ($1, $2)")
+		stmt, err := tx.PrepareContext(ctx, "INSERT INTO introduce (username, introducer) VALUES ($1, $2)")
 		if err != nil {
 			log.Printf("stmt preparation failed %s", err)
 
@@ -89,7 +88,7 @@ func (s *SignUp) Create(c echo.Context) error { // nolint: cyclop, funlen
 
 			_ = tx.Rollback()
 
-			return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+			return db.HandleError(err)
 		}
 	}
 
@@ -100,7 +99,7 @@ func (s *SignUp) Create(c echo.Context) error { // nolint: cyclop, funlen
 	return c.NoContent(http.StatusCreated)
 }
 
-// Retrieve retrieves URL for given short URL and redirect to it.
+// Retrieve logs a user in and returns the profile, without the password.
 // nolint: wrapcheck
 func (s *SignUp) Retrieve(c echo.Context) error {
 	ctx := c.Request().Context()
@@ -144,39 +143,26 @@ func (s *SignUp) Update(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
 
-	query := "UPDATE users SET "
+	// An empty field keeps its current value.
+	result, err := s.Store.ExecContext(ctx, `UPDATE users SET
+		password = COALESCE(NULLIF($1, ''), password),
+		first_name = COALESCE(NULLIF($2, ''), first_name),
+		last_name = COALESCE(NULLIF($3, ''), last_name),
+		email = COALESCE(NULLIF($4, ''), email)
+		WHERE username = $5`, rq.Password, rq.FirstName, rq.LastName, rq.Email, rq.Username)
+	if err != nil {
+		log.Printf("update failed %s", err)
 
-	columns := make(map[string]string)
-
-	if rq.Password != "" {
-		columns["password"] = rq.Password
+		return db.HandleError(err)
 	}
 
-	if rq.FirstName != "" {
-		columns["first_name"] = rq.FirstName
-	}
-
-	if rq.LastName != "" {
-		columns["last_name"] = rq.LastName
-	}
-
-	if rq.Email != "" {
-		columns["email"] = rq.Email
-	}
-
-	var querySb168 strings.Builder
-	for k, v := range columns {
-		querySb168.WriteString(k + " = '" + v + "', ")
-	}
-
-	query += querySb168.String()
-
-	query = strings.Trim(query, ", ")
-
-	query += fmt.Sprintf(" WHERE username = '%s'", rq.Username)
-
-	if _, err := s.Store.ExecContext(ctx, query); err != nil {
+	n, err := result.RowsAffected()
+	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+
+	if n == 0 {
+		return echo.ErrNotFound
 	}
 
 	return c.NoContent(http.StatusOK)
